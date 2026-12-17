@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       firmware_version:
-        description: "ImmortalWrt 版本，例如 25.12.0 / 24.10.6"
+        description: "ImmortalWrt 版本，例如 25.12.2 / 24.10.7"
         required: true
-        default: "25.12.0"
+        default: "25.12.2"
       rootfs_size_mb:
         description: "rootfs 分区大小(MB)"
         required: true
@@ -78,7 +78,7 @@ jobs:
         run: |
           version="${{ inputs.firmware_version }}"
           if [ -z "$version" ]; then
-            version="25.12.0"
+            version="25.12.2"
           fi
           case "$version" in
             25.12.*)
@@ -170,7 +170,7 @@ jobs:
             -v "${{ github.workspace }}/${{ steps.params.outputs.script }}:/home/build/immortalwrt/build.sh" \
             -e PROFILE="${{ inputs.rootfs_size_mb || '1024' }}" \
             -e INCLUDE_DOCKER="${{ inputs.include_docker || 'yes' }}" \
-            -e IMMORTALWRT_VERSION="${{ inputs.firmware_version || '25.12.0' }}" \
+            -e IMMORTALWRT_VERSION="${{ inputs.firmware_version || '25.12.2' }}" \
             -e ENABLE_IPSEC_KMODS="${{ inputs.enable_ipsec_kmods || 'yes' }}" \
             -e IPSEC_KMOD_REPO="${{ inputs.ipsec_kmod_repo || 'lzylipu/immortalwrt-ipsec-kmods' }}" \
             -e IPSEC_KMOD_RELEASE="${{ inputs.ipsec_kmod_release || 'auto' }}" \
