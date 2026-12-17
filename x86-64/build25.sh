@@ -58,9 +58,10 @@ PACKAGES=""
 PACKAGES="$PACKAGES curl"
 PACKAGES="$PACKAGES luci-i18n-diskman-zh-cn"
 PACKAGES="$PACKAGES luci-i18n-firewall-zh-cn"
-PACKAGES="$PACKAGES luci-theme-argon"
-PACKAGES="$PACKAGES luci-app-argon-config"
-PACKAGES="$PACKAGES luci-i18n-argon-config-zh-cn"
+# [LZY] 只保留默认 bootstrap + MaoFan 主题，旧 Argon 主题三件套不再内置
+# PACKAGES="$PACKAGES luci-theme-argon"
+# PACKAGES="$PACKAGES luci-app-argon-config"
+# PACKAGES="$PACKAGES luci-i18n-argon-config-zh-cn"
 #25.12
 PACKAGES="$PACKAGES luci-i18n-package-manager-zh-cn"
 PACKAGES="$PACKAGES luci-i18n-ttyd-zh-cn"
@@ -165,6 +166,68 @@ if echo "$PACKAGES" | grep -q "luci-app-ipsec-hwdsl2"; then
     fi
 else
     echo "⚪️ 未选择 luci-app-ipsec-hwdsl2"
+fi
+
+
+# ============= Custom Inject: luci-theme-maofan (Direct Files Integration) ==============
+# 由本仓 shell/package-selection.conf 的 `inject luci-theme-maofan` 行控制开关。
+# MaoFan 主题三件套 (maofan-data / luci-app-maofan / luci-theme-maofan) 上游只发 .ipk，
+# 且是纯 JS/ucode/字体等静态文件（无交叉编译产物），故直接解开 data.tar.gz 固化进 files/，
+# 不经过 apk 仓库。版本号可用环境变量 MAOFAN_VERSION 覆盖，默认 1.3.0。
+if grep -qE '^[[:space:]]*inject[[:space:]]+luci-theme-maofan([[:space:]]|$)' shell/package-selection.conf; then
+    echo "🎨 已选择 luci-theme-maofan，开始下载并固化 MaoFan 主题文件..."
+    MAOFAN_REPO="huladabang/luci-theme-maofan"
+    MAOFAN_VER="${MAOFAN_VERSION:-1.3.0}"
+    MAOFAN_VER="${MAOFAN_VER#v}"
+    MAOFAN_BASE="https://github.com/${MAOFAN_REPO}/releases/download/v${MAOFAN_VER}"
+    MAOFAN_TMP="/tmp/maofan-pkgs"
+    rm -rf "$MAOFAN_TMP" && mkdir -p "$MAOFAN_TMP"
+
+    MAOFAN_FILES="maofan-data_${MAOFAN_VER}-r1_all.ipk luci-app-maofan_${MAOFAN_VER}-r1_all.ipk luci-theme-maofan_${MAOFAN_VER}-r1_all.ipk maofan-stun-linux-amd64 SHA256SUMS.txt"
+    MAOFAN_DL_OK=1
+    for f in $MAOFAN_FILES; do
+        if ! curl -fsSL --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 120 \
+            -o "$MAOFAN_TMP/$f" "${MAOFAN_BASE}/${f}"; then
+            echo "❌ MaoFan 资源下载失败: ${f}"
+            MAOFAN_DL_OK=0
+            break
+        fi
+    done
+    if [ "$MAOFAN_DL_OK" = "1" ] && command -v sha256sum >/dev/null 2>&1; then
+        if (cd "$MAOFAN_TMP" && sed 's/ \*//' SHA256SUMS.txt | grep -E '  (maofan-data_|luci-app-maofan_|luci-theme-maofan_|maofan-stun-linux-amd64$)' | sha256sum -c - >/dev/null 2>&1); then
+            echo "✅ MaoFan 安装包 SHA256 校验通过"
+        else
+            echo "❌ MaoFan 安装包 SHA256 校验失败"
+            MAOFAN_DL_OK=0
+        fi
+    fi
+    if [ "$MAOFAN_DL_OK" != "1" ]; then
+        echo "❌ MaoFan 主题固化失败，固件将缺失主题。请检查网络或上游 Release 版本 v${MAOFAN_VER} 是否存在。"
+    else
+        mkdir -p files
+        for ipk in "maofan-data_${MAOFAN_VER}-r1_all.ipk" "luci-app-maofan_${MAOFAN_VER}-r1_all.ipk" "luci-theme-maofan_${MAOFAN_VER}-r1_all.ipk"; do
+            tar -xzf "$MAOFAN_TMP/$ipk" -O ./data.tar.gz | tar -xzf - -C files/ || { echo "❌ 解包 ${ipk} 失败"; MAOFAN_DL_OK=0; break; }
+        done
+        if [ -s "$MAOFAN_TMP/maofan-stun-linux-amd64" ]; then
+            mkdir -p files/usr/libexec
+            install -m 0755 "$MAOFAN_TMP/maofan-stun-linux-amd64" files/usr/libexec/maofan-stun
+        fi
+        # 首次开机自动启用 MaoFan 主题并开启流量采集器（等价于 install.sh 的 --enable 行为）
+        mkdir -p files/etc/uci-defaults
+        cat > files/etc/uci-defaults/99-maofan-activate <<'MAOFAN_EOF'
+#!/bin/sh
+# ImageBuilder 构建时注入：首次开机注册并启用 MaoFan 主题，开启流量采集器
+uci -q set luci.themes.Maofan='/luci-static/maofan'
+uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+uci -q commit luci
+[ -x /etc/init.d/maofan-collector ] && /etc/init.d/maofan-collector enable >/dev/null 2>&1
+exit 0
+MAOFAN_EOF
+        chmod +x files/etc/uci-defaults/99-maofan-activate
+        echo "✅ MaoFan ${MAOFAN_VER} 已固化到 files/ (主题/仪表盘/配置/uci-defaults/maofan-stun)"
+    fi
+else
+    echo "⚪️ 未选择 luci-theme-maofan"
 fi
 
 
